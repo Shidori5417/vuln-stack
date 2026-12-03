@@ -35,6 +35,7 @@ const MAX_UPLOAD = 10 * 1024 * 1024;
 interface ScanPanelProps {
   /** Anonymous mode: scan via /api/scan and hand back the report. */
   onResult?: (report: JsonReport) => void;
+  onExample?: () => void;
   /** Replaces the anonymous flow (e.g. saving into a project); throw to show an error. */
   onSubmit?: (body: ScanBody, signal: AbortSignal) => Promise<void>;
   /** Whether the visitor is signed in (decides which private-repo action is offered). */
@@ -47,6 +48,7 @@ interface ScanPanelProps {
 
 export function ScanPanel({
   onResult,
+  onExample,
   onSubmit,
   signedIn = false,
   loginConfigured = true,
@@ -226,7 +228,12 @@ export function ScanPanel({
           </Alert>
         )}
 
-        <div className="mt-6 flex items-center justify-end gap-2">
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
+          {onExample && (
+            <Button type="button" variant="outline" disabled={busy} onClick={onExample} size="lg">
+              Try an example scan
+            </Button>
+          )}
           {busy && (
             <Button type="button" variant="ghost" onClick={() => controller.current?.abort()}>
               Cancel

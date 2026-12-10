@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { ResultsView } from '@/components/results/results-view';
+import { exampleReport } from '@/lib/example-report';
 import { authClient } from '@/lib/auth-client';
 import { ScanPanel } from '@/components/scan/scan-panel';
 
@@ -17,7 +18,14 @@ export function HomeView({ loginConfigured }: { loginConfigured: boolean }) {
   const [report, setReport] = useState<JsonReport>();
   const { data: session } = authClient.useSession();
 
-  if (report) return <ResultsView report={report} onReset={() => setReport(undefined)} />;
+  if (report)
+    return (
+      <ResultsView
+        report={report}
+        example={report === exampleReport}
+        onReset={() => setReport(undefined)}
+      />
+    );
 
   return (
     <div className="space-y-8">
@@ -36,6 +44,7 @@ export function HomeView({ loginConfigured }: { loginConfigured: boolean }) {
       </section>
       <ScanPanel
         onResult={setReport}
+        onExample={() => setReport(exampleReport)}
         signedIn={Boolean(session)}
         loginConfigured={loginConfigured}
       />

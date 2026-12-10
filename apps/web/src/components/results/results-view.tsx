@@ -28,6 +28,7 @@ import { SummaryCards } from './summary-cards';
 
 interface ResultsViewProps {
   report: JsonReport;
+  example?: boolean;
   /** Anonymous flow only: shows a "New scan" button. */
   onReset?: () => void;
   /** Triage state by finding fingerprint (saved scans of a project). */
@@ -39,7 +40,13 @@ interface ResultsViewProps {
   ) => void | Promise<void>;
 }
 
-export function ResultsView({ report, onReset, triage, onTriage }: ResultsViewProps) {
+export function ResultsView({
+  report,
+  example = false,
+  onReset,
+  triage,
+  onTriage,
+}: ResultsViewProps) {
   const [filters, setFilters] = useState<FindingFilters>(DEFAULT_FILTERS);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({
     key: 'severity',
@@ -70,46 +77,62 @@ export function ResultsView({ report, onReset, triage, onTriage }: ResultsViewPr
 
   return (
     <div className="space-y-6">
+      {example && (
+        <Alert>
+          Fictional package data. Open the finding to see the dependency path and recommended fix.
+        </Alert>
+      )}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Scan results</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">
+            {example ? 'Example scan results' : 'Scan results'}
+          </h2>
           <p className="text-sm text-muted-foreground">
             {summary.dependencies} dependencies in {summary.subprojects} project
-            {summary.subprojects === 1 ? '' : 's'} · {(report.durationMs / 1000).toFixed(1)}s
+            {summary.subprojects === 1 ? '' : 's'}
+            {!example && ` · ${(report.durationMs / 1000).toFixed(1)}s`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              download(
-                JSON.stringify(report, null, 2),
-                `vulnstack-${stamp}.json`,
-                'application/json',
-              )
-            }
-          >
-            <DownloadIcon /> JSON
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              download(formatSarif(report), `vulnstack-${stamp}.sarif`, 'application/sarif+json')
-            }
-          >
-            <DownloadIcon /> SARIF
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              download(renderPdfReport(report), `vulnstack-${stamp}.pdf`, 'application/pdf')
-            }
-          >
-            <DownloadIcon /> PDF
-          </Button>
+          {!example && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  download(
+                    JSON.stringify(report, null, 2),
+                    `vulnstack-${stamp}.json`,
+                    'application/json',
+                  )
+                }
+              >
+                <DownloadIcon /> JSON
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  download(
+                    formatSarif(report),
+                    `vulnstack-${stamp}.sarif`,
+                    'application/sarif+json',
+                  )
+                }
+              >
+                <DownloadIcon /> SARIF
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  download(renderPdfReport(report), `vulnstack-${stamp}.pdf`, 'application/pdf')
+                }
+              >
+                <DownloadIcon /> PDF
+              </Button>
+            </>
+          )}
           {onReset && (
             <Button size="sm" onClick={onReset}>
               <RotateCcwIcon /> New scan

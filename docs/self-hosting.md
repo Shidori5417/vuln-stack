@@ -12,7 +12,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-The app listens on `http://localhost:3000` (change with `WEB_PORT`). The compose file starts the web app, `postgres:17-alpine` (volume `postgres-data`) and `redis:7-alpine`, and wires `DATABASE_URL` and `REDIS_URL` to them. To use external services, edit the `web` service environment in `docker-compose.yml`.
+The app listens on `http://localhost:3000` (change the port with `WEB_PORT`). By default only the host can connect. Set `WEB_BIND_ADDRESS` to a specific interface address to allow remote connections. The compose file starts the web app, `postgres:17-alpine` (volume `postgres-data`) and `redis:7-alpine`, and wires `DATABASE_URL` and `REDIS_URL` to them. To use external services, edit the `web` service environment in `docker-compose.yml`.
 
 Without GitHub OAuth credentials the app still runs and anonymous scanning works, but sign-in is disabled and the UI explains what is missing.
 
@@ -37,7 +37,7 @@ Application variables (see `apps/web/.env.example`):
 | `VULNSTACK_TRUST_PROXY`      | `0`                     | Set to `1` only behind a reverse proxy that sets `X-Forwarded-For`                                                                                          |
 | `VULNSTACK_MIGRATIONS_DIR`   | bundled `drizzle/`      | Override the folder SQL migrations are read from                                                                                                            |
 
-Compose-only variables (root `.env.example`): `WEB_PORT` (published host port, default `3000`).
+Compose-only variables (root `.env.example`): `WEB_PORT` (published host port, default `3000`) and `WEB_BIND_ADDRESS` (default `127.0.0.1`).
 
 ## GitHub OAuth app
 

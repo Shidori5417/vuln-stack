@@ -6,3 +6,7 @@ allowBuilds:
   esbuild: true
 
 verifyDepsBeforeRun: false
+
+# Keep the ESLint subprocess helper on a patched version.
+overrides:
+  'eslint>cross-spawn': '^7.1.1'

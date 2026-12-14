@@ -1,7 +1,9 @@
 import { desc, eq, sql } from 'drizzle-orm';
 import {
+  safeHttpUrl,
   SEVERITY_ORDER,
   type Finding,
+  type Reference,
   type ScanSummary,
   type Severity,
   type Warning,
@@ -15,6 +17,14 @@ export type Scan = typeof scans.$inferSelect;
 export type ScanTrigger = Scan['trigger'];
 
 const CHUNK = 500;
+
+/** Keeps only http(s) references; a stored `javascript:` link would reach every viewer. */
+function httpReferences(references: Reference[]): Reference[] {
+  return references.flatMap((r) => {
+    const url = safeHttpUrl(r.url);
+    return url ? [{ ...r, url }] : [];
+  });
+}
 
 async function insertChunked<T>(rows: T[], insert: (chunk: T[]) => Promise<unknown>) {
   for (let i = 0; i < rows.length; i += CHUNK) await insert(rows.slice(i, i + CHUNK));
@@ -66,38 +76,43 @@ export async function saveScan(
     await insertChunked(deps, (chunk) => tx.insert(scanDependencies).values(chunk));
 
     const vulns = new Map(report.findings.map((f) => [f.vulnerability.id, f.vulnerability]));
-    await insertChunked([...vulns.values()], (chunk) =>
-      tx
-        .insert(vulnerabilities)
-        .values(
-          chunk.map((v) => ({
-            id: v.id,
-            aliases: v.aliases,
-            summary: v.summary,
-            details: v.details ?? null,
-            severity: v.severity,
-            cvss: v.cvss ?? null,
-            published: v.published ?? null,
-            modified: v.modified ?? null,
-            references: v.references,
-            cwes: v.cwes,
-          })),
-        )
-        .onConflictDoUpdate({
-          target: vulnerabilities.id,
-          set: {
-            aliases: sql`excluded.aliases`,
-            summary: sql`excluded.summary`,
-            details: sql`excluded.details`,
-            severity: sql`excluded.severity`,
-            cvss: sql`excluded.cvss`,
-            modified: sql`excluded.modified`,
-            references: sql`excluded."references"`,
-            cwes: sql`excluded.cwes`,
-            updatedAt: finishedAt,
-          },
-        }),
-    );
+    // `vulnerabilities` is shared by every tenant. Only a scan the server ran
+    // itself (advisory data fetched from OSV/GHSA) may refresh existing rows;
+    // client-supplied reports (CLI upload, API) may add missing ids but never
+    // overwrite what other users' findings already point at.
+    const trustedAdvisories = trigger === 'web';
+    await insertChunked([...vulns.values()], (chunk) => {
+      const insert = tx.insert(vulnerabilities).values(
+        chunk.map((v) => ({
+          id: v.id,
+          aliases: v.aliases,
+          summary: v.summary,
+          details: v.details ?? null,
+          severity: v.severity,
+          cvss: v.cvss ?? null,
+          published: v.published ?? null,
+          modified: v.modified ?? null,
+          references: httpReferences(v.references),
+          cwes: v.cwes,
+        })),
+      );
+      return trustedAdvisories
+        ? insert.onConflictDoUpdate({
+            target: vulnerabilities.id,
+            set: {
+              aliases: sql`excluded.aliases`,
+              summary: sql`excluded.summary`,
+              details: sql`excluded.details`,
+              severity: sql`excluded.severity`,
+              cvss: sql`excluded.cvss`,
+              modified: sql`excluded.modified`,
+              references: sql`excluded."references"`,
+              cwes: sql`excluded.cwes`,
+              updatedAt: finishedAt,
+            },
+          })
+        : insert.onConflictDoNothing({ target: vulnerabilities.id });
+    });
 
     await insertChunked(report.findings, (chunk) =>
       tx.insert(findings).values(

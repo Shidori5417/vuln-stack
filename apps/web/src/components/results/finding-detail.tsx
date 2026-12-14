@@ -1,6 +1,6 @@
 'use client';
 
-import { formatEpss, type Finding } from '@vulnstack/core/meta';
+import { formatEpss, safeHttpUrl, type Finding } from '@vulnstack/core/meta';
 import { ExternalLinkIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -12,6 +12,14 @@ import { idUrl } from '@/lib/filter';
 import { EPSS_URL, KEV_URL, kevTitle } from './exploit';
 import { FixCell, TRIAGE_LABEL } from './findings-table';
 import { SeverityBadge } from './severity';
+
+/** Only http(s) references become links; stored data may predate input validation. */
+export function safeReferences(references: { url: string }[]): { url: string }[] {
+  return references.flatMap((r) => {
+    const url = safeHttpUrl(r.url);
+    return url ? [{ url }] : [];
+  });
+}
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -192,6 +200,7 @@ export function FindingDetail({
   triage?: TriageMap[string];
   onTriage?: OnTriage;
 }) {
+  const references = finding ? safeReferences(finding.vulnerability.references) : [];
   return (
     <Sheet open={Boolean(finding)} onOpenChange={(open) => !open && onClose()}>
       {finding && (
@@ -312,11 +321,11 @@ export function FindingDetail({
             </section>
           )}
 
-          {finding.vulnerability.references.length > 0 && (
+          {references.length > 0 && (
             <section className="space-y-1">
               <h4 className="text-sm font-medium">References</h4>
               <ul className="space-y-1 text-xs">
-                {finding.vulnerability.references.slice(0, 15).map((r) => (
+                {references.slice(0, 15).map((r) => (
                   <li key={r.url} className="truncate">
                     <a
                       href={r.url}

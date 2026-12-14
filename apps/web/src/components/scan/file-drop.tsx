@@ -96,7 +96,6 @@ export function FileDrop({ files, onChange, maxBytes }: Props) {
           ref={folderInput}
           type="file"
           hidden
-          // @ts-expect-error non-standard but widely supported attribute
           webkitdirectory=""
           onChange={async (e) => {
             if (e.target.files) add(await readFileList(e.target.files));

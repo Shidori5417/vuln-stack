@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -53,6 +53,20 @@ describe('FileCache', () => {
     now += 61_000;
     expect(await cache.get('osv:q:npm:a@1')).toBeUndefined();
     expect(await cache.get('missing')).toBeUndefined();
+  });
+
+  it('writes entries into their shard directory on every platform', async () => {
+    const sharded = mkdtempSync(join(tmpdir(), 'vulnstack-shard-'));
+    try {
+      const cache = new FileCache(sharded);
+      await cache.set('shard-key', { ok: true }, 60);
+      const shards = readdirSync(sharded);
+      expect(shards).toHaveLength(1);
+      expect(readdirSync(join(sharded, shards[0]!))).toHaveLength(1);
+      expect(await new FileCache(sharded).get('shard-key')).toEqual({ ok: true });
+    } finally {
+      rmSync(sharded, { recursive: true, force: true });
+    }
   });
 
   it('never throws when the directory is not writable', async () => {

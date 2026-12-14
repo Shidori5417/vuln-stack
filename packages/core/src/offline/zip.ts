@@ -1,6 +1,10 @@
 /** Minimal ZIP reader (stored + deflate, ZIP64 aware) working on an in-memory buffer. */
 
-export type InflateRaw = (data: Uint8Array) => Uint8Array;
+/** Same shape as `zlib.inflateRawSync`: output beyond `maxOutputLength` must throw. */
+export type InflateRaw = (data: Uint8Array, options: { maxOutputLength: number }) => Uint8Array;
+
+/** Largest single entry accepted (OSV records are a few KiB; this only stops bombs). */
+const MAX_ENTRY_BYTES = 128 * 1024 * 1024;
 
 export interface ZipEntry {
   name: string;
@@ -117,7 +121,15 @@ export function* readZip(data: Uint8Array, inflateRaw: InflateRaw): Generator<Zi
         const raw = data.subarray(start, start + entryComp);
         if (method === 0) return raw;
         if (method !== 8) throw new ZipError(`unsupported compression method ${method}`);
-        const out = inflateRaw(raw);
+        // Cap the output at the declared size so a forged header cannot make a tiny
+        // deflate stream expand into memory before the size check runs.
+        if (entrySize > MAX_ENTRY_BYTES) throw new ZipError(`entry too large: ${name}`);
+        let out: Uint8Array;
+        try {
+          out = inflateRaw(raw, { maxOutputLength: Math.max(entrySize, 1) });
+        } catch {
+          throw new ZipError(`size mismatch for ${name}`);
+        }
         if (out.byteLength !== entrySize) throw new ZipError(`size mismatch for ${name}`);
         return out;
       },

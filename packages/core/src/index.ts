@@ -99,6 +99,7 @@ export {
   type ExploitToggles,
 } from './advisories/exploit.js';
 export { advisoryUrl, canonicalId, mergeRecords } from './advisories/merge.js';
+export { safeHttpUrl } from './advisories/urls.js';
 export { parseCvss, severityFromLabel, severityFromScore } from './advisories/cvss.js';
 export { computeRemediation, evaluateRange, recordAffects } from './remediation.js';
 

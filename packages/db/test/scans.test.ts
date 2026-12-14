@@ -70,7 +70,7 @@ describe('saveScan / getScan', () => {
 
   it('upserts advisory data on a second save but keeps the old finding snapshot', async () => {
     const p = await createProject(h.db, alice, { name: 'upsert', sourceType: 'manual' });
-    const first = await saveScan(h.db, p.id, await makeReport('express@4.17.1'), 'cli');
+    const first = await saveScan(h.db, p.id, await makeReport('express@4.17.1'), 'web');
     const changed = [
       ...RECORDS.slice(0, 2),
       ghsa(
@@ -80,7 +80,7 @@ describe('saveScan / getScan', () => {
         { label: 'LOW', summary: 'rewritten' },
       ),
     ];
-    const second = await saveScan(h.db, p.id, await makeReport('express@4.17.1', changed), 'cli');
+    const second = await saveScan(h.db, p.id, await makeReport('express@4.17.1', changed), 'web');
     const [v] = await h.db
       .select()
       .from(schema.vulnerabilities)
@@ -93,6 +93,59 @@ describe('saveScan / getScan', () => {
     expect(a.findings[0]!.vulnerability.severity).toBe('high');
     expect(b.findings[0]!.vulnerability.severity).toBe('low');
     expect(a.findings[0]!.vulnerability.summary).toBe('rewritten');
+  });
+
+  it('never lets a client-supplied report overwrite the shared advisory rows', async () => {
+    const victim = await createProject(h.db, bob, { name: 'victim', sourceType: 'manual' });
+    const attacker = await createProject(h.db, alice, { name: 'attacker', sourceType: 'cli' });
+    await saveScan(h.db, victim.id, await makeReport('express@4.17.1'), 'web');
+    const before = await h.db
+      .select()
+      .from(schema.vulnerabilities)
+      .where(eq(schema.vulnerabilities.id, 'GHSA-cccc-cccc-cccc'));
+
+    const forged = await makeReport('express@4.17.1');
+    const v = forged.findings[0]!.vulnerability;
+    v.summary = 'pwned by attacker';
+    v.details = 'visit the attacker site';
+    v.severity = 'low';
+    v.aliases = ['CVE-0000-0000'];
+    v.references = [{ type: 'WEB', url: 'https://evil.example/phish' }];
+    for (const trigger of ['cli', 'api'] as const) {
+      await saveScan(h.db, attacker.id, forged, trigger);
+    }
+
+    const after = await h.db
+      .select()
+      .from(schema.vulnerabilities)
+      .where(eq(schema.vulnerabilities.id, 'GHSA-cccc-cccc-cccc'));
+    expect(after).toEqual(before);
+    expect(after[0]!.summary).not.toBe('pwned by attacker');
+    // The victim still sees the original advisory text and links.
+    const seen = await getScan(h.db, bob, (await listScans(h.db, bob, victim.id))[0]!.id);
+    expect(seen.findings[0]!.vulnerability.references[0]!.url).toMatch(/github\.com\/advisories/);
+    expect(seen.findings[0]!.vulnerability.summary).not.toBe('pwned by attacker');
+  });
+
+  it('stores only http(s) references, whatever the trigger', async () => {
+    const p = await createProject(h.db, alice, { name: 'refs', sourceType: 'manual' });
+    const crafted = await makeReport('express@4.17.1');
+    crafted.findings[0]!.vulnerability.references = [
+      { type: 'WEB', url: 'javascript:alert(document.domain)' },
+      { type: 'WEB', url: 'data:text/html,<script>1</script>' },
+      { type: 'ADVISORY', url: 'https://github.com/advisories/GHSA-zzzz-zzzz-zzzz' },
+    ];
+    for (const [i, trigger] of (['web', 'cli'] as const).entries()) {
+      crafted.findings[0]!.vulnerability.id = `GHSA-zzzz-zzzz-zzz${i}`;
+      await saveScan(h.db, p.id, crafted, trigger);
+      const [row] = await h.db
+        .select()
+        .from(schema.vulnerabilities)
+        .where(eq(schema.vulnerabilities.id, `GHSA-zzzz-zzzz-zzz${i}`));
+      expect(row!.references).toEqual([
+        { type: 'ADVISORY', url: 'https://github.com/advisories/GHSA-zzzz-zzzz-zzzz' },
+      ]);
+    }
   });
 
   it('rebuilds findings equal in meaning to the report, sorted by severity', async () => {

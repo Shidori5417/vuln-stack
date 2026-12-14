@@ -1,5 +1,5 @@
 import { findOrCreateProject, saveScan, verifyApiToken } from '@/server/store';
-import { ECOSYSTEMS, type Ecosystem } from '@vulnstack/core';
+import { ECOSYSTEMS, safeHttpUrl, type Ecosystem } from '@vulnstack/core';
 import { z } from 'zod';
 import {
   config,
@@ -27,31 +27,52 @@ const counts = z.looseObject({
   unknown: z.number(),
 });
 
+// Upper bounds keep one request from bloating the database or overflowing a column.
+const MAX_FINDINGS = 20_000;
+const MAX_SUBPROJECTS = 1_000;
+const MAX_DEPENDENCIES = 50_000;
+const MAX_CHAIN = 200;
+const INT32_MAX = 2_147_483_647;
+const short = (max: number) => z.string().max(max);
+
+// References are rendered as links to every tenant that sees the advisory, so only
+// absolute http(s) URLs are kept; anything else (javascript:, data:, ...) is dropped.
+const references = z
+  .array(z.looseObject({ url: z.string() }))
+  .max(500)
+  .transform((refs) =>
+    refs.flatMap((ref) => {
+      const url = safeHttpUrl(ref.url);
+      return url ? [{ ...ref, url }] : [];
+    }),
+  );
+
 // Minimal shape check: enough for saveScan to be safe, tolerant of additive CLI fields.
 const findingSchema = z.looseObject({
   fingerprint: z.string().min(1).max(500),
-  subproject: z.string(),
+  subproject: short(1000),
   dependency: z.looseObject({
     ecosystem: z.enum(ECOSYSTEMS as unknown as [Ecosystem, ...Ecosystem[]]),
-    name: z.string(),
-    version: z.string(),
+    name: short(500),
+    version: short(500),
     isDirect: z.boolean(),
-    sourceFile: z.string(),
+    sourceFile: short(1000),
     confidence: z.enum(['high', 'medium', 'low']),
   }),
-  chain: z.array(z.string()),
-  pathCount: z.number(),
+  chain: z.array(short(500)).max(MAX_CHAIN),
+  pathCount: z.number().int().min(0).max(INT32_MAX),
   vulnerability: z.looseObject({
-    id: z.string().min(1),
-    aliases: z.array(z.string()),
-    summary: z.string(),
+    id: z.string().min(1).max(200),
+    aliases: z.array(short(200)).max(200),
+    summary: short(5000),
+    details: short(100_000).optional(),
     severity,
-    references: z.array(z.looseObject({ url: z.string() })),
-    cwes: z.array(z.string()),
+    references,
+    cwes: z.array(short(100)).max(200),
   }),
   remediation: z.looseObject({
     type: z.enum(['safe-patch', 'breaking-update', 'no-fix']),
-    fixedVersion: z.string().optional(),
+    fixedVersion: short(500).optional(),
   }),
 });
 
@@ -61,8 +82,9 @@ const bodySchema = z.object({
     schemaVersion: z.literal(1),
     tool: z.looseObject({ name: z.string(), version: z.string() }),
     startedAt: z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date'),
-    durationMs: z.number(),
-    findings: z.array(findingSchema),
+    // Stored in a 32-bit integer column after rounding.
+    durationMs: z.number().min(0).max(INT32_MAX),
+    findings: z.array(findingSchema).max(MAX_FINDINGS),
     summary: z.looseObject({
       subprojects: z.number(),
       dependencies: z.number(),
@@ -70,19 +92,23 @@ const bodySchema = z.object({
       findings: z.number(),
       bySeverity: counts,
     }),
-    subprojects: z.array(
-      z.looseObject({
-        path: z.string(),
-        dependencies: z.array(
-          z.looseObject({
-            ecosystem: z.string(),
-            name: z.string(),
-            version: z.string(),
-          }),
-        ),
-      }),
-    ),
-    warnings: z.array(z.looseObject({ message: z.string() })),
+    subprojects: z
+      .array(
+        z.looseObject({
+          path: short(1000),
+          dependencies: z
+            .array(
+              z.looseObject({
+                ecosystem: z.enum(ECOSYSTEMS as unknown as [Ecosystem, ...Ecosystem[]]),
+                name: short(500),
+                version: short(500),
+              }),
+            )
+            .max(MAX_DEPENDENCIES),
+        }),
+      )
+      .max(MAX_SUBPROJECTS),
+    warnings: z.array(z.looseObject({ message: z.string() })).max(1_000),
   }),
 });
 

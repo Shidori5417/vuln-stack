@@ -1,5 +1,5 @@
 import type { Log, ReportingDescriptor, Result } from 'sarif';
-import { advisoryUrl } from '../advisories/urls.js';
+import { advisoryUrl, safeHttpUrl } from '../advisories/urls.js';
 import type { Finding, ReportInput, Severity, Vulnerability } from '../model/types.js';
 
 const LEVEL: Record<Severity, Result.level> = {
@@ -23,7 +23,7 @@ export const SARIF_SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json';
 export const VULNSTACK_URL = 'https://github.com/Shidori5417/vuln-stack';
 
 function referenceUrl(v: Vulnerability): string {
-  return v.references.find((r) => r.type === 'ADVISORY')?.url ?? advisoryUrl(v.id);
+  return safeHttpUrl(v.references.find((r) => r.type === 'ADVISORY')?.url) ?? advisoryUrl(v.id);
 }
 
 function rule(v: Vulnerability): ReportingDescriptor {

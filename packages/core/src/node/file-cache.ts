@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { CacheStore } from '../cache/types.js';
 
 interface Entry {
@@ -39,7 +39,7 @@ export class FileCache implements CacheStore {
 
   async set(key: string, value: unknown, ttlSeconds: number): Promise<void> {
     const file = this.file(key);
-    const dir = file.slice(0, file.lastIndexOf('/'));
+    const dir = dirname(file);
     try {
       this.ready ??= mkdir(this.dir, { recursive: true });
       await this.ready;

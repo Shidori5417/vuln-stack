@@ -72,6 +72,25 @@ describe('zip reader', () => {
     trunc[cen + 20] = 0xf0; // compressed size beyond the buffer
     expect(() => text(trunc)).toThrow(/truncated/);
   });
+
+  it('caps decompression at the declared size so a forged header cannot expand a bomb', () => {
+    const zip = makeZip([{ name: 'bomb.json', data: 'a'.repeat(2_000_000) }]);
+    const cen = zip.findIndex(
+      (_, i) => zip[i] === 0x50 && zip[i + 1] === 0x4b && zip[i + 2] === 1 && zip[i + 3] === 2,
+    );
+    const forged = zip.slice();
+    forged[cen + 24] = 100; // declares 100 bytes, the stream really inflates to 2 MB
+    forged[cen + 25] = 0;
+    forged[cen + 26] = 0;
+    forged[cen + 27] = 0;
+    const limits: number[] = [];
+    const inflate = (raw: Uint8Array, options: { maxOutputLength: number }) => {
+      limits.push(options.maxOutputLength);
+      return inflateRawSync(raw, options);
+    };
+    expect(() => [...readZip(forged, inflate)][0]!.read()).toThrow(/size mismatch/);
+    expect(limits).toEqual([100]);
+  });
 });
 
 const range = (

@@ -1,7 +1,7 @@
 import { connect, createApiToken, listProjects, schema, type Db } from '@vulnstack/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ScanModule from '@/server/scan';
-import { sampleReport } from './sample';
+import { sampleFindings, sampleReport } from './sample';
 
 let currentUser: { id: string; name: string; email: string; image: null } | null = null;
 vi.mock('@/server/session', () => ({ getCurrentUser: async () => currentUser }));
@@ -207,6 +207,77 @@ describe('POST /api/v1/upload', () => {
       await upload(token, { project: 'cli-proj', report: sampleReport })
     ).json()) as { projectId: string };
     expect(again.projectId).toBe(out.projectId);
+  });
+
+  it('drops non-http(s) references and never overwrites shared advisories', async () => {
+    const { token: aliceToken } = await createApiToken(db, alice.id, 'cli-owner');
+    const { token: bobToken } = await createApiToken(db, bob.id, 'cli-attacker');
+    const vulnId = 'CVE-2099-0001';
+    const withVuln = (summary: string, references: { type: string; url: string }[]) => ({
+      ...sampleReport,
+      findings: [
+        {
+          ...sampleFindings[0]!,
+          vulnerability: { ...sampleFindings[0]!.vulnerability, id: vulnId, summary, references },
+        },
+      ],
+    });
+    const read = async () =>
+      (await db.query.vulnerabilities.findFirst({ where: (v, { eq }) => eq(v.id, vulnId) }))!;
+
+    expect(
+      (
+        await upload(aliceToken, {
+          project: 'owner',
+          report: withVuln('original', [
+            { type: 'WEB', url: 'https://example.com/ok' },
+            { type: 'WEB', url: 'javascript:alert(1)' },
+          ]),
+        })
+      ).status,
+    ).toBe(201);
+    expect((await read()).references).toEqual([{ type: 'WEB', url: 'https://example.com/ok' }]);
+
+    // Another tenant re-uploads the same CVE with hostile metadata.
+    expect(
+      (
+        await upload(bobToken, {
+          project: 'attacker',
+          report: withVuln('pwned', [{ type: 'WEB', url: 'https://evil.example/' }]),
+        })
+      ).status,
+    ).toBe(201);
+    const row = await read();
+    expect(row.summary).toBe('original');
+    expect(row.references).toEqual([{ type: 'WEB', url: 'https://example.com/ok' }]);
+  });
+
+  it('rejects oversized arrays, bad numbers and unknown ecosystems', async () => {
+    const { token } = await createApiToken(db, alice.id, 'cli-bounds');
+    const bad = (patch: Record<string, unknown>) =>
+      upload(token, { project: 'bounds', report: { ...sampleReport, ...patch } });
+    expect((await bad({ durationMs: 2 ** 31 })).status).toBe(400);
+    expect((await bad({ durationMs: -1 })).status).toBe(400);
+    expect(
+      (
+        await bad({
+          findings: [{ ...sampleFindings[0]!, chain: Array.from({ length: 201 }, () => 'a') }],
+        })
+      ).status,
+    ).toBe(400);
+    expect((await bad({ findings: [{ ...sampleFindings[0]!, pathCount: 2 ** 31 }] })).status).toBe(
+      400,
+    );
+    expect(
+      (
+        await bad({
+          subprojects: [
+            { path: '.', dependencies: [{ ecosystem: 'nope', name: 'x', version: '1' }] },
+          ],
+        })
+      ).status,
+    ).toBe(400);
+    expect((await bad({})).status).toBe(201);
   });
 
   it('rejects bad tokens', async () => {
